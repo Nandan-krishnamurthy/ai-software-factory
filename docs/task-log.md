@@ -1150,7 +1150,7 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 | | |
 |---|---|
 | **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr11-close-the-write-channels-into-protected-paths), SR1.1 |
-| **PR** | Branch `task/SR1.1-close-write-channels` (not yet merged) |
+| **PR** | [#70](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/70), branch `task/SR1.1-close-write-channels` (not yet merged) |
 | **Status** | In review |
 
 **Approved decision (human, session `57a811b7`, 2026-11-26: "continue" in reply to the recommendation).** The audit's probe scripts were lost (SR0.3, "Handed on"). The human approved rebuilding the probe cases from the channels docs/06 and B-57, B-78 and B-79 name, committing them as test fixtures, and recording that they cannot be shown identical to the lost scripts.
@@ -1183,7 +1183,7 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - **Mutations:** each new check was removed in turn, in a copy of the repository, and `tests.test_guard`, `test_files`, `test_commands` and `test_stations` run: **16 of 16 mutations make a test fail** (`git` back in `_READ_ONLY`; no `_check_git_writes`; no `--output`, `config --file`, `-o`, `grep -O` or `bundle create` check; exact option names only; no `_check_git_location`; no `GIT_DIR`/`GIT_WORK_TREE` check; no `_check_factory_paths`; read options unchecked; memory a write area with a target; `safe_write` checking nothing; `evidence.write` bypassing it; the lint skipping factory.py commands). In the first run the `bundle create` check survived, because the positional scan also blocked every matrix case; a test of every git channel writing outside the write areas with no target, where only the channel's own check can block, now kills it.
 - **Reviewer step, channels not in the list:** with a target active, `git worktree add` into `scripts/`, `git notes add` and `git checkout-index --prefix` are blocked (the positional scan or the raw-git policy), and `GIT_WORK_TREE`/`GIT_DIR` were allowed before the check above. With no target, `git worktree add` and `git clone` into `.factory-local/` are blocked; `git checkout-index --prefix=<factory>/.factory-local/` is still allowed ([B-86](backlog.md#b-86)).
 - **No target:** `python -m unittest` ran 1225 tests in 327.8 s, OK (skipped=6: the five as before, and `test_a_link_into_a_protected_root_is_refused`, because this Windows account cannot create symlinks). `python -m ruff check`: all checks passed.
-- **Target active:** TARGET_ACTIVE_RUN
+- **Target active** (2026-11-30, on `65d5d9d`; `target show`: `C:\Projects\factory-sandbox-m7-md`, set by the human in a terminal and removed after the run): `python -m unittest` ran 1225 tests in 230.2 s, OK (skipped=6).
 - **The station lint:** every station and command-file command passes, now including the factory.py ones.
 
 **Handed on:**

@@ -715,7 +715,7 @@ The 28 findings that milestone SR remediates ([ADR-0007](adr/0007-security-relia
 - **Related:** N1 ([B-57](#b-57)) (same protected-path list)
 - **The fix is tested by:** Part of the N1 matrix
 - **Source:** the security and reliability audit (`876b6b9d#523`, 2026-11-04T07:30:29Z); re-checked at `7aee362` for the remediation roadmap (`d8543357#627`, 2026-11-04T08:45:36Z)
-- **Status:** verified (a probe of `guard.decide`; the code) · **Owner:** SR1.1 · **State:** resolved by SR1.1: with a target active, `guard_hook.build_context` gives no memory write area, so a Write or a git or factory.py write into `~/.claude/projects` is blocked; with no target it is unchanged. `safe_write` refuses `~/.claude/` in either mode ([task-log.md](task-log.md#sr11-close-the-write-channels-into-protected-paths))
+- **Status:** verified (a probe of `guard.decide`; the code) · **Owner:** SR1.1 · **State:** resolved by [PR #70](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/70) (SR1.1): with a target active, `guard_hook.build_context` gives no memory write area, so a Write or a git or factory.py write into `~/.claude/projects` is blocked; with no target it is unchanged. `safe_write` refuses `~/.claude/` in either mode ([task-log.md](task-log.md#sr11-close-the-write-channels-into-protected-paths))
 
 ### <a id="b-79"></a>B-79 Bash writes outside the allowed areas pass the guard
 - **Audit ID:** N23 · **Gate:** RG-B · **Root cause:** RC1 ([ADR-0007](adr/0007-security-reliability-milestone-sr.md#root-causes))
