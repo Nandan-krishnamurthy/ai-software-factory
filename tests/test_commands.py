@@ -34,6 +34,7 @@ from tests.test_state import (
 )
 from tests.test_stations import (
     FORBIDDEN,
+    GIT_PATH_PLACEHOLDERS,
     PENDING,
     guard_context,
     lint_command,
@@ -571,6 +572,16 @@ class CommandFileLintTest(unittest.TestCase):
         self.assertTrue(any("blocked by the guard" in p for p in problems), problems)
         self.assertEqual(lint_command("python scripts/factory.py target set <path>",
                                       self.ctx), [])
+
+    def test_lint_fills_git_paths_under_the_targets_protected_names(self):
+        """SR1.1 review: S00's `git -C <T> … -- <path>` is linted with a path under the
+        target's scripts/, so a guard that took it from the factory would fail the lint."""
+        for span in ("git -C <T> log -1 --format=%h -- <path>",
+                     "git -C <T> hash-object <file>"):
+            with self.subTest(span=span):
+                self.assertEqual(lint_command(span, self.ctx), [])
+        self.assertEqual(GIT_PATH_PLACEHOLDERS,
+                         {"<path>": "scripts/prd.md", "<file>": ".claude/prd.md"})
 
     def test_lint_rejects_arguments_that_git_bash_would_rewrite(self):
         problems = lint_command("python scripts/factory.py route --command /factory-start",

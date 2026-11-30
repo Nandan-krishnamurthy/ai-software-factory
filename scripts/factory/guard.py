@@ -1339,12 +1339,48 @@ def _scan_protected_args(name: str, args: list[str], ctx: GuardContext, cwd: Pat
             if a.lower().startswith("of=") and len(a) > 3:
                 _check_redirect_target(a[3:], ctx, cwd)
         return
+    if name == "git":
+        _scan_git_paths(args, ctx, cwd)
+        return
     for a in args:
         if not a or a.startswith("-"):
             continue
         label = _protected_label(a, ctx, cwd)
         if label:
             _block(f"{a}: {label}")
+
+
+def _scan_git_paths(args: list[str], ctx: GuardContext, cwd: Path) -> None:
+    """``_scan_protected_args`` for git: a relative path is git's, taken from the folder the
+    ``-C`` options lead to, not from the session's folder (SR1.1 review). Each ``-C`` value
+    is checked against the folder so far, then becomes the folder for what follows; chained
+    ``-C``s are each relative to the one before, as git reads them. Only the global options
+    before the subcommand move the folder (after it, ``-C`` means other things)."""
+    base = cwd
+    i, global_options = 0, True
+    while i < len(args):
+        a = args[i]
+        if global_options and a == "-C" and i + 1 < len(args):
+            value = args[i + 1]
+            label = _protected_label(value, ctx, base)
+            if label:
+                _block(f"{value}: {label}")
+            base = _resolve(value, base)
+            i += 2
+            continue
+        if global_options and a in _GIT_VALUE_OPTS and i + 1 < len(args):
+            value = args[i + 1]  # `--git-dir <d>`, `-c k=v`: checked as a path, as before
+            label = _protected_label(value, ctx, base)
+            if label:
+                _block(f"{value}: {label}")
+            i += 2
+            continue
+        if a and not a.startswith("-"):
+            global_options = False  # the subcommand, or a path after it
+            label = _protected_label(a, ctx, base)
+            if label:
+                _block(f"{a}: {label}")
+        i += 1
 
 
 # PowerShell .NET/file write calls: the destination is a string literal inside the call's

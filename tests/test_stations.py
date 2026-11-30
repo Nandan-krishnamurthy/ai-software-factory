@@ -186,6 +186,12 @@ def guard_context(scratch: Path) -> guard.GuardContext:
                               scratch_dirs=(scratch, Path(PLACEHOLDERS["<SCRATCH>"])))
 
 
+# In a git command, a file placeholder is filled with a path under the target's scripts/ or
+# .claude/: relative to `-C <T>` it is the target's, but relative to the session's folder
+# (the factory) it would be the factory's own protected folders (SR1.1 review).
+GIT_PATH_PLACEHOLDERS = {"<path>": "scripts/prd.md", "<file>": ".claude/prd.md"}
+
+
 # factory.py commands the guard blocks by design, because only the human runs them in a
 # terminal (D-10, T8.1). Stations name them only to tell the human what to run.
 HUMAN_ONLY = (["target", "set"], ["run"])
@@ -202,6 +208,9 @@ def lint_command(command: str, ctx: guard.GuardContext) -> list[str]:
         if token.startswith("/") and not token.startswith("//"):
             problems.append(f"`{command}`: argument {token!r} starts with '/', which Git Bash "
                             "on Windows rewrites into a Windows path; drop the slash")
+    if command.startswith("git "):
+        for placeholder, value in GIT_PATH_PLACEHOLDERS.items():
+            command = command.replace(placeholder, value)
     concrete = substitute(command)
     try:
         argv = shlex.split(concrete)

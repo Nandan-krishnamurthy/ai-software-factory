@@ -974,6 +974,34 @@ class WriteChannelTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assert_blocked(command, ctx(target=False), ".factory-local")
 
+    def test_git_paths_are_taken_from_the_dash_c_folder(self):
+        """SR1.1 review: a relative git path is git's, from `-C`, not from the session's
+        folder. The session sits in the factory here, as it does in real use."""
+        in_factory = ctx(cwd=FACTORY, extra_write_dirs=())
+        root = _p(ROOT)
+        for command in (  # S00 prescribes the first two, with the requirements under scripts/
+            f'git -C "{T}" log -1 --format=%h -- scripts/prd.md',
+            f'git -C "{T}" hash-object .claude/prd.md',
+            f'git -C "{T}" show HEAD -- scripts',
+            f'git -C "{root}" -C app log -- scripts/prd.md',  # chained -C
+        ):
+            with self.subTest(command=command):
+                self.assert_allowed(command, in_factory)
+        for command, why in (
+            (f'git -C "{T}" checkout HEAD -- ../factory/scripts/factory/guard.py',
+             "the factory's scripts/"),
+            (f'git -C "{_p(FACTORY)}" checkout HEAD -- scripts/factory/guard.py',
+             "the factory's scripts/"),
+            (f'git -C "{_p(FACTORY / "scripts")}" log', "the factory's scripts/"),
+            (f'git -C "{T}" log -- "{_p(PROTECTED["target.json"])}"', ".factory-local"),
+            (f'git -C "{root}" -C factory log -- scripts/factory/guard.py',
+             "the factory's scripts/"),
+            (f'git -c user.name=x -C "{_p(FACTORY)}" log -- .claude/settings.json',
+             "the factory's .claude/"),
+        ):
+            with self.subTest(command=command):
+                self.assert_blocked(command, in_factory, why)
+
     def test_git_grep_open_files_in_pager_is_blocked(self):
         for command in ("git grep -O foo", "git grep -Ovim foo", "git grep -nO foo",
                         "git grep --open-files-in-pager=vim foo", "git grep --open foo"):

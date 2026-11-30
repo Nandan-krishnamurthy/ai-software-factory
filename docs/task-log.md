@@ -1186,6 +1186,8 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - **Target active** (2026-11-30, on `65d5d9d`; `target show`: `C:\Projects\factory-sandbox-m7-md`, set by the human in a terminal and removed after the run): `python -m unittest` ran 1225 tests in 230.2 s, OK (skipped=6).
 - **The station lint:** every station and command-file command passes, now including the factory.py ones.
 
+- **Found in review (2026-11-30):** git positional paths are now worked out from the `-C` folder (chained `-C`s included), not from the session's folder; before, `git -C <T> log -- scripts/prd.md` and `git -C <T> hash-object .claude/prd.md`, which S00 prescribes, were blocked as the factory's own folders. The station lint now fills git `<path>`/`<file>` with paths under the target's `scripts/` and `.claude/`; reverting the fix fails 7 tests, the station lint among them.
+
 **Handed on:**
 - [B-86](backlog.md#b-86): `checkout-index --prefix` in factory development.
 - **B-57** stays open for SR1.2; **B-78** is resolved; **B-79** keeps SR1.8 for the other writers.
