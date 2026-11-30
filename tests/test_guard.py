@@ -1002,6 +1002,71 @@ class WriteChannelTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assert_blocked(command, in_factory, why)
 
+    def test_a_folder_the_guard_cannot_work_out_is_blocked(self):
+        """SR1.1 second review: `cd`/`git -C` to a `$(…)` or an unset variable used to fall
+        back silently to the current folder, so a relative write landed in the factory.
+        The target is active and the session sits in the target (main allowed all of these)."""
+        in_target = ctx(cwd=TARGET, extra_write_dirs=())
+        for tool, command in (
+            ("Bash", "git -C $(cat p) log -1 --output=scripts/factory/guard.py"),
+            ("Bash", 'git -C "$F" show HEAD --output=.claude/settings.json'),
+            ("Bash", "git -C $F config --file .claude/settings.json a.b c"),
+            ("Bash", "cd $(cat p) && echo x > scripts/factory/guard.py"),
+            ("Bash", "pushd $(cat p)"),
+            ("PowerShell", "Set-Location $F"),
+            ("Bash", f"{FACTORY_PY} git -C $F add scripts/x"),
+            ("Bash", f"{FACTORY_PY} git -C $(cat p) add scripts/x"),
+            ("Bash", f'git -C "{T}" -C $(cat p) log -1 --output=scripts/x'),  # chained
+        ):
+            with self.subTest(command=command):
+                decision = decide(tool, {"command": command}, in_target)
+                self.assertFalse(decision.allowed, command)
+                self.assertIn("cannot tell where", decision.reason)
+                self.assertIn("use a literal path", decision.reason)
+
+    def test_returning_to_an_untracked_folder_is_blocked(self):
+        """`popd`, `Pop-Location` and `cd -` go back to a folder the guard does not track;
+        from the factory, `pushd <T> && popd && > scripts/…` wrote the guard (found while
+        fixing the second review). A bare `pushd` or PowerShell `cd` is refused too."""
+        in_factory = ctx(cwd=FACTORY, extra_write_dirs=())
+        for tool, command, why in (
+            ("Bash", f'pushd "{T}" && popd && echo x > scripts/factory/guard.py', "`popd`"),
+            ("Bash", f'cd "{T}" && cd - && echo x > scripts/factory/guard.py', "`cd -`"),
+            ("PowerShell", f'Push-Location "{T}"; Pop-Location', "`pop-location`"),
+            ("Bash", "pushd", "without a folder"),
+            ("PowerShell", "Set-Location", "without a folder"),
+        ):
+            with self.subTest(command=command):
+                decision = decide(tool, {"command": command}, in_factory)
+                self.assertFalse(decision.allowed)
+                self.assertIn(why, decision.reason)
+        # Push-Location is followed like cd: a relative write after it lands in the factory.
+        decision = decide(*pwsh(f'Push-Location "{_p(FACTORY)}"; "x" | Out-File '
+                                f'scripts/factory/guard.py'), ctx(cwd=TARGET))
+        self.assertFalse(decision.allowed)
+        self.assertIn("the factory's scripts/", decision.reason)
+
+    def test_folders_that_can_be_worked_out_stay_allowed(self):
+        in_target = ctx(cwd=TARGET, extra_write_dirs=())
+        for command in (f'cd "{T}" && echo x > notes.txt',
+                        f'git -C "{T}" log -1 --format=%h -- scripts/prd.md',
+                        f'cd "{T}" && npm test'):
+            with self.subTest(command=command):
+                self.assert_allowed(command, in_target)
+        self.assert_allowed("git -C .. -C factory log -- scripts/x",
+                            ctx(target=False, cwd=FACTORY))
+        # A bare bash `cd` goes home, which can be worked out.
+        self.assertTrue(decide(*bash(f'cd && echo x > "{T}/n.txt"'), in_target).allowed)
+
+    def test_the_git_path_scan_alone_refuses_an_unknown_folder(self):
+        """`_scan_git_paths` fails closed on its own, not only because `_check_git` runs
+        after it (each is a separate line of defence)."""
+        from factory import guard
+
+        with self.assertRaises(guard.Blocked):
+            guard._scan_git_paths(["-C", "", "log"], ctx(cwd=TARGET), TARGET,
+                                  ["-C", guard._DYNAMIC, "log"])
+
     def test_git_grep_open_files_in_pager_is_blocked(self):
         for command in ("git grep -O foo", "git grep -Ovim foo", "git grep -nO foo",
                         "git grep --open-files-in-pager=vim foo", "git grep --open foo"):

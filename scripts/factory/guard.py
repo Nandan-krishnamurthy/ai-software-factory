@@ -471,6 +471,36 @@ def _strip_wrappers(words: list[str]) -> list[str]:
     return words[i:]
 
 
+_CHANGE_DIR = frozenset({"cd", "pushd", "set-location", "sl", "chdir", "push-location"})
+_RETURN_DIR = frozenset({"popd", "pop-location"})
+
+
+def _known_dir(word: str, base: Path) -> Path:
+    """The folder ``word`` names, from ``base``. Blocks when it cannot be worked out at
+    check time (a ``$(…)`` or a variable the command does not set): later relative paths
+    would otherwise be checked against the wrong folder (SR1.1). ``word`` must still carry
+    the ``_DYNAMIC`` marker, so a substitution is not mistaken for an empty or plain path."""
+    return Path(_normalize(word, base))
+
+
+def _changed_dir(name: str, raw_args: list[str], dialect: str, cwd: Path) -> Path:
+    """The working folder after ``cd``/``pushd``/``Set-Location``/``Push-Location``. A folder
+    the guard cannot work out is blocked, not silently replaced by the current one (SR1.1):
+    ``cd -`` (the previous folder), and a bare ``pushd`` or PowerShell ``cd``, whose effect
+    depends on state the guard does not track. A bare bash ``cd`` goes home."""
+    if any(a == "-" for a in raw_args):
+        _block(f"`{name} -` returns to a folder the guard does not track; use `cd <literal "
+               "path>` instead (SR1.1)")
+    dest = next((a for a in raw_args if a and not a.startswith("-")), None)
+    if dest is not None:
+        return _known_dir(dest, cwd)
+    if name in ("cd", "chdir") and dialect == "bash":
+        return Path.home()
+    _block(f"`{name}` without a folder: cannot tell where it leaves the working folder; use "
+           "`cd <literal path>` instead (SR1.1)")
+    return cwd  # not reached
+
+
 def _check_command(cmd: _Command, dialect: str, ctx: GuardContext, cwd: Path,
                    depth: int, variables: dict[str, str | None] | None = None,
                    subshell: bool = False) -> Path:
@@ -527,9 +557,11 @@ def _check_command(cmd: _Command, dialect: str, ctx: GuardContext, cwd: Path,
         _block(f"`{name}` would run code piped into it, which the guard cannot inspect; "
                "pass the code as an argument or a heredoc instead")
 
-    if name in ("cd", "pushd", "set-location", "sl", "chdir"):
-        dest = next((a for a in args if not a.startswith("-")), None)
-        return _resolve(dest, cwd) if dest else cwd
+    if name in _CHANGE_DIR:
+        return _changed_dir(name, words[1:], dialect, cwd)
+    if name in _RETURN_DIR:
+        _block(f"`{name}` returns to a folder the guard does not track, so it cannot tell where "
+               "later relative paths point; use `cd <literal path>` instead (SR1.1)")
 
     # Shells and eval: inspect the inner script.
     if name in _SHELLS:
@@ -565,12 +597,14 @@ def _check_command(cmd: _Command, dialect: str, ctx: GuardContext, cwd: Path,
         _check_script(" ".join(rest), "powershell", ctx, cwd, depth + 1)
         return cwd
 
+    raw_args = words[1:]  # still marked _DYNAMIC: a `-C $(…)` folder is not a plain path
     _check_factory_target(name, args)
     _check_factory_paths(name, args, ctx, cwd)
-    _check_factory_git(name, args, ctx, cwd)
-    _scan_protected_args(name, args, ctx, cwd)
+    _check_factory_git(name, args, ctx, cwd, raw_args)
+    _scan_protected_args(name, args, ctx, cwd, raw_args)
     if name == "git":
-        _check_git(args, ctx, cwd)  # push/config/program-key rules give their own reasons first
+        # push/config/program-key rules give their own reasons first
+        _check_git(args, ctx, cwd, raw_args)
         _check_raw_git_policy(args, ctx, cwd)  # then: hook-running git must use the wrapper (C2)
     elif name == "gh":
         _check_gh(args, cmd.heredocs)
@@ -774,13 +808,18 @@ def is_risky_config(key: str) -> bool:
     return bool(_DANGEROUS_CONFIG.match(key) or _PROGRAM_CONFIG.match(key))
 
 
-def _check_git(args: list[str], ctx: GuardContext, cwd: Path) -> None:
+def _check_git(args: list[str], ctx: GuardContext, cwd: Path,
+               raw_args: list[str] | None = None) -> None:
+    """``raw_args`` are ``args`` before the ``_DYNAMIC`` marker was removed, word for word;
+    a ``-C`` folder is read from them, so ``-C $(…)`` is blocked rather than read as an empty
+    path, which would leave git's relative paths checked against the wrong folder (SR1.1)."""
+    raw_args = args if raw_args is None else raw_args
     repo_dir = cwd
     i = 0
     while i < len(args):
         a = args[i]
         if a == "-C" and i + 1 < len(args):
-            repo_dir = _resolve(args[i + 1], repo_dir)
+            repo_dir = _known_dir(raw_args[i + 1], repo_dir)
             i += 2
         elif a == "-c" and i + 1 < len(args):
             key = args[i + 1].split("=", 1)[0]
@@ -1329,9 +1368,11 @@ _READ_ONLY = frozenset({
 })
 
 
-def _scan_protected_args(name: str, args: list[str], ctx: GuardContext, cwd: Path) -> None:
+def _scan_protected_args(name: str, args: list[str], ctx: GuardContext, cwd: Path,
+                         raw_args: list[str] | None = None) -> None:
     """Block a command that is not a known reader when any of its path arguments is a
-    protected path (E1, T1, D-11). Interpreters are handled by ``_scan_code`` (D-9)."""
+    protected path (E1, T1, D-11). Interpreters are handled by ``_scan_code`` (D-9).
+    ``raw_args`` are ``args`` before the ``_DYNAMIC`` marker was removed (git's ``-C``)."""
     if name in _READ_ONLY or name in _SHELLS or name in _POWERSHELLS or name in _INTERPRETERS:
         return
     if name == "dd":  # `dd of=<file>` writes; `if=<file>` only reads, so leave it alone (F1)
@@ -1340,7 +1381,7 @@ def _scan_protected_args(name: str, args: list[str], ctx: GuardContext, cwd: Pat
                 _check_redirect_target(a[3:], ctx, cwd)
         return
     if name == "git":
-        _scan_git_paths(args, ctx, cwd)
+        _scan_git_paths(args, ctx, cwd, raw_args)
         return
     for a in args:
         if not a or a.startswith("-"):
@@ -1350,12 +1391,15 @@ def _scan_protected_args(name: str, args: list[str], ctx: GuardContext, cwd: Pat
             _block(f"{a}: {label}")
 
 
-def _scan_git_paths(args: list[str], ctx: GuardContext, cwd: Path) -> None:
+def _scan_git_paths(args: list[str], ctx: GuardContext, cwd: Path,
+                    raw_args: list[str] | None = None) -> None:
     """``_scan_protected_args`` for git: a relative path is git's, taken from the folder the
     ``-C`` options lead to, not from the session's folder (SR1.1 review). Each ``-C`` value
     is checked against the folder so far, then becomes the folder for what follows; chained
     ``-C``s are each relative to the one before, as git reads them. Only the global options
-    before the subcommand move the folder (after it, ``-C`` means other things)."""
+    before the subcommand move the folder (after it, ``-C`` means other things). A ``-C``
+    folder that cannot be worked out is blocked (``raw_args`` keep the ``$(…)`` marker)."""
+    raw_args = args if raw_args is None else raw_args
     base = cwd
     i, global_options = 0, True
     while i < len(args):
@@ -1365,7 +1409,7 @@ def _scan_git_paths(args: list[str], ctx: GuardContext, cwd: Path) -> None:
             label = _protected_label(value, ctx, base)
             if label:
                 _block(f"{value}: {label}")
-            base = _resolve(value, base)
+            base = _known_dir(raw_args[i + 1], base)
             i += 2
             continue
         if global_options and a in _GIT_VALUE_OPTS and i + 1 < len(args):
@@ -1500,17 +1544,20 @@ _RAW_READONLY_GIT = frozenset({
 })
 
 
-def _check_factory_git(name: str, args: list[str], ctx: GuardContext, cwd: Path) -> None:
+def _check_factory_git(name: str, args: list[str], ctx: GuardContext, cwd: Path,
+                       raw_args: list[str] | None = None) -> None:
     """A wrapper call ``factory.py git <gitargs>`` gets the same push/config checks as raw
-    git, so it can never become a way around the merge and push rules (C2)."""
+    git, so it can never become a way around the merge and push rules (C2). ``raw_args``
+    (``args`` before the ``_DYNAMIC`` marker was removed) let it refuse ``-C $(…)``."""
     rest = _factory_py_args(name, args)
     if rest is None:
         return
     positional = [a for a in rest if not a.startswith("-")]
     if not positional or positional[0] != "git":
         return
-    gitargs = rest[rest.index("git") + 1:]
-    _check_git(gitargs, ctx, ctx.target_root or cwd)
+    start = len(args) - len(rest) + rest.index("git") + 1  # the same words in raw_args
+    raw_args = args if raw_args is None else raw_args
+    _check_git(args[start:], ctx, ctx.target_root or cwd, raw_args[start:])
 
 
 def _check_raw_git_policy(args: list[str], ctx: GuardContext, cwd: Path) -> None:
