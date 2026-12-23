@@ -1139,3 +1139,21 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - **The audit's probe scripts are lost.** On 2026-11-25 the scratch folders of sessions `876b6b9d` and `d8543357` no longer exist, and no `probe_guard.py`, `probe_guard2.py`, `probe_state.py` or `probe_push.py` was found under `%TEMP%\claude` or `~/.claude`. SR1.1 has to rebuild its regression fixtures from the probe cases as docs/06 and the backlog describe them.
 - **SR1.1 and SR1.3** can reuse `make_factory_copy` for their temporary-factory tests (ADR-0007, "Task dependencies and sequencing").
 - **Next task: SR1.1**, closing the write channels into protected paths ([B-57](backlog.md#b-57), audit N1).
+
+---
+
+## TOOL-1 PR reviewer (standalone tooling)
+
+| | |
+|---|---|
+| **Specification** | None: standalone developer tooling, outside the T/SR order (human decision, 2026-12-23), like B-28 and B-46. No task specification is changed. |
+| **PR** | Branch `task/TOOL-1-pr-reviewer` |
+| **Status** | In review |
+
+**Built.**
+- **`scripts/factory/prreview.py`:** `review` is pure over a `Snapshot` of a PR. It checks the Definition of Done items a script can decide: branch and title form, a non-empty body, no edit to a task specification (docs/01, 03, 05, 06), tests changed with code, task-log updated, no merge path, shell string, push to the default branch, non-stdlib import or `subprocess` outside `gh.py` and `git.py` among the added lines of `scripts/`, and CI. What it cannot decide is printed under "For you", including every changed file that controls what a session may do (the guard, `files.py`, `target.py`, the settings, `stations/_rules.md`). `gather` reads the PR through `gh.run_process` (`gh pr view`, `gh pr diff`); `checks_report` (`--run-checks`) runs `python -m unittest` and `ruff check` only when the checkout is at the PR's head.
+- **`scripts/review_pr.py [<pr>] [--run-checks] [--json]`:** the entry point. Not a `factory.py` subcommand and it needs no target, so the factory's CLI, guard tables and station lint are untouched.
+- **`.claude/agents/pr-reviewer.md` (a subagent, in the format of `ac-verifier`; it replaces an earlier `/pr-review` skill, which was removed; a skill rather than a command file had been chosen because the README test pins `.claude/commands/` to the five factory commands):** runs `review_pr.py <pr> --json` as the mechanical checks, then reads the diff, the task specification, the task-log entry and the bodies of the tests for each acceptance criterion, and returns one report: the mechanical results, a verdict per criterion backed by a test or a log line, the "For you" list and a verdict of ready, fix first or your call. Tools: `Read, Grep, Glob, Bash`, the same as `ac-verifier`. It cannot be limited to the script by its tool list, so the "never comment, approve, merge or push" rule rests on its instructions plus the factory's guard, which refuses those commands.
+- **`tests/test_prreview.py`:** 15 tests.
+
+**Limits.** It is a checklist, not a replacement for reading the sensitive files. The acceptance-criteria check on the body is a keyword match. It is not wired into CI.
