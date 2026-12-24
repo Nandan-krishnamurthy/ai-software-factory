@@ -1222,7 +1222,7 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 | | |
 |---|---|
 | **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr12-narrow-the-pre-approved-permission-rules), SR1.2 |
-| **PR** | Branch `task/SR1.2-narrow-permission-rules` (PR number to be added) |
+| **PR** | [#72](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/72), branch `task/SR1.2-narrow-permission-rules` |
 | **Status** | In review (the live check is the human's, below) |
 
 **Documentation check (2026-12-24, https://code.claude.com/docs/en/permissions, read by a subagent).**
