@@ -1249,6 +1249,10 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 
 **Checks (2026-12-24, no target active):** `python -m unittest` ran 1255 tests in 429.8 s, OK (skipped=6); `python -m ruff check`: all checks passed. **Target active** (2026-12-24, `target show`: `C:\Projects\task-tracker`, set by the human in a terminal and removed after the run): `python -m unittest` ran 1255 tests in 331.3 s, OK (skipped=6).
 
-**Live check (LC, run by the human; not done):** in a terminal, `claude -p "run git -C <T> config a.b c"` against a target: the call should appear in `permission_denials`, and `git -C <T> log -1` should not. Record the result here.
+**Live check (LC, 2026-12-24):** the check was that `git -C <T> config a.b c` appears in `permission_denials` and `git -C <T> log -1` does not. Run against `C:/Projects/task-tracker` with the Bash tool:
+- `git -C C:/Projects/task-tracker config a.b c` was **denied** (`permission_denials` lists Bash), and `a.b` stayed unset.
+- `git -C C:/Projects/task-tracker log -1` was **allowed**: `permission_denials` was empty and it returned commit `940cf5b`.
+- A first try went through the PowerShell tool, where the Bash rules do not apply, so it showed nothing about them. The guard hook matcher covers both Bash and PowerShell.
+- No startup warning was printed in headless runs (the `*`-before-the-subcommand warning noted under the documentation check).
 
 **Handed on:** SR1.3 (the fail-closed launcher) is next.
