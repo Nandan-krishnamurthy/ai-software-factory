@@ -1,7 +1,14 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git -C:*)",
+      "Bash(git -C * log *)",
+      "Bash(git -C * rev-parse *)",
+      "Bash(git -C * rev-list *)",
+      "Bash(git -C * show *)",
+      "Bash(git -C * cat-file *)",
+      "Bash(git -C * hash-object *)",
+      "Bash(git -C * ls-remote *)",
+      "Bash(git -C * diff *)",
       "Bash(gh issue create:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue edit:*)",
@@ -27,6 +34,12 @@
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
       "Bash(git push --mirror:*)",
+      "Bash(git -C * push *)",
+      "Bash(git -C * push)",
+      "Bash(git -C * config *)",
+      "Bash(git -C * config)",
+      "Bash(git -C * --out*)",
+      "Bash(git -C * hash-object *-w*)",
       "Bash(git push origin main)",
       "Bash(git push origin HEAD:main)",
       "Bash(git push -u origin main)",

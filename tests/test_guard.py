@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -1373,6 +1374,92 @@ class SettingsTest(unittest.TestCase):
         allow = self.load()["permissions"]["allow"]
         self.assertIn("Bash(python scripts/factory.py:*)", allow)
         self.assertFalse([rule for rule in allow if "merge" in rule])
+
+    # SR1.2 (N1): the exact read-only git forms the stations use. `git -C <T> <sub> …` is
+    # pre-approved for these subcommands and no other.
+    GIT_READ_ONLY = ("log", "rev-parse", "rev-list", "show", "cat-file", "hash-object",
+                     "ls-remote", "diff")
+
+    @staticmethod
+    def rule_matches(rule: str, command: str) -> bool:
+        """Claude Code's Bash rule matching, as its permissions documentation describes it:
+        ``*`` matches any text including spaces and may be anywhere; ``:*`` at the end is
+        ``" *"``; a lone trailing ``" *"`` also matches the bare command."""
+        assert rule.startswith("Bash(") and rule.endswith(")"), rule
+        pattern = rule[len("Bash("):-1]
+        if pattern.endswith(":*"):
+            pattern = pattern[:-2] + " *"
+        if pattern.endswith(" *") and "*" not in pattern[:-2]:
+            head = pattern[:-2]
+            return command == head or command.startswith(head + " ")
+        regex = ".*".join(re.escape(part) for part in pattern.split("*"))
+        return re.fullmatch(regex, command, re.DOTALL) is not None
+
+    def verdict(self, command: str) -> str:
+        """``deny`` (deny rules come first), ``allow`` or ``ask``, from the real settings."""
+        perms = self.load()["permissions"]
+        for kind in ("deny", "allow"):
+            if any(self.rule_matches(r, command) for r in perms[kind] if r.startswith("Bash(")):
+                return kind
+        return "ask"
+
+    def test_git_is_not_pre_approved_broadly(self):
+        """SR1.2: no allow rule may cover every `git -C` subcommand, or any form but the list."""
+        allow = [r for r in self.load()["permissions"]["allow"] if r.startswith("Bash(git")]
+        self.assertEqual(sorted(allow),
+                         sorted(f"Bash(git -C * {sub} *)" for sub in self.GIT_READ_ONLY))
+
+    def test_git_write_forms_are_not_pre_approved(self):
+        for command in (
+                "git -C /work/t push origin story/1-x", "git -C /work/t push",
+                "git -C /work/t config a.b c", "git -C /work/t config --get a.b",
+                "git -C /work/t log -1 --output=/x", "git -C /work/t show HEAD --outp=/x",
+                "git -C /work/t hash-object -w f", "git -C /work/t hash-object -w --stdin",
+                "git -C /work/t commit -m x", "git -C /work/t switch -c x",
+                "git -C /work/t status", "git -C /work/t branch -f main",
+                "git -C /work/t log --grep x && git -C /work/t push",
+                "git -C /work/t push origin main"):
+            with self.subTest(command=command):
+                self.assertNotEqual(self.verdict(command.split(" && ")[-1]), "allow")
+        # a deny rule beats the allow rule that also matches the command; the deny rules
+        # match the word anywhere, so a read that merely names it is refused too (fails safe)
+        self.assertEqual(self.verdict("git -C /work/t log push"), "deny")
+        self.assertEqual(self.verdict("git -C /work/t log origin/story/3-x"), "allow")
+        self.assertEqual(self.verdict("git -C /work/t push origin log x"), "deny")
+        self.assertEqual(self.verdict("git -C /work/t config a.b log x"), "deny")
+
+    def test_every_git_form_the_stations_use_is_pre_approved(self):
+        """SR1.2: the read-only `git -C <T> …` forms named in stations, command files and the
+        verifier stay pre-approved (a station that needed a prompt would stall a headless run)."""
+        found = []
+        for folder, pattern in (("stations", "*.md"), (".claude/commands", "*.md"),
+                                (".claude/agents", "*.md")):
+            for path in sorted((REPO_ROOT / folder).glob(pattern)):
+                text = path.read_text(encoding="utf-8")
+                subs = "|".join(self.GIT_READ_ONLY)
+                found += re.findall(rf"`(git -C <T> (?:{subs})\b[^`]*)`", text)
+        self.assertGreaterEqual(len(found), 10)
+        for form in found:
+            command = re.sub(r"<[^>]+>", "x", form.replace("<T>", "/work/target")).replace("…", "x")
+            with self.subTest(form=form):
+                self.assertEqual(self.verdict(command), "allow", command)
+
+    def test_the_deny_rules_for_git_are_present(self):
+        deny = self.load()["permissions"]["deny"]
+        for rule in ("Bash(git -C * push *)", "Bash(git -C * push)", "Bash(git -C * config *)",
+                     "Bash(git -C * config)", "Bash(git -C * --out*)",
+                     "Bash(git -C * hash-object *-w*)"):
+            self.assertIn(rule, deny)
+
+    def test_rule_matching_follows_the_documentation(self):
+        m = self.rule_matches
+        self.assertTrue(m("Bash(ls *)", "ls"))
+        self.assertTrue(m("Bash(ls:*)", "ls -l"))
+        self.assertFalse(m("Bash(ls *)", "lsof"))
+        self.assertTrue(m("Bash(git log * main)", "git log -5 main"))
+        self.assertFalse(m("Bash(git log * main)", "git log main"))
+        self.assertFalse(m("Bash(git push *)", "git -C . push origin main"))
+        self.assertTrue(m("Bash(git -C * push)", "git -C /a b/c push"))
 
     @staticmethod
     def make_factory_copy(parent: Path) -> Path:

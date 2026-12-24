@@ -1150,8 +1150,8 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 | | |
 |---|---|
 | **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr11-close-the-write-channels-into-protected-paths), SR1.1 |
-| **PR** | [#70](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/70), branch `task/SR1.1-close-write-channels` (not yet merged) |
-| **Status** | In review |
+| **PR** | [#70](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/70), branch `task/SR1.1-close-write-channels` |
+| **Status** | Merged |
 
 **Approved decision (human, session `57a811b7`, 2026-11-26: "continue" in reply to the recommendation).** The audit's probe scripts were lost (SR0.3, "Handed on"). The human approved rebuilding the probe cases from the channels docs/06 and B-57, B-78 and B-79 name, committing them as test fixtures, and recording that they cannot be shown identical to the lost scripts.
 
@@ -1202,8 +1202,8 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 | | |
 |---|---|
 | **Specification** | None: standalone developer tooling, outside the T/SR order (human decision, 2026-12-23), like B-28 and B-46. No task specification is changed. |
-| **PR** | Branch `task/TOOL-1-pr-reviewer` |
-| **Status** | In review |
+| **PR** | [#71](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/71), branch `task/TOOL-1-pr-reviewer` |
+| **Status** | Merged |
 
 **Built.**
 - **`scripts/factory/prreview.py`:** `review` is pure over a `Snapshot` of a PR. It checks the Definition of Done items a script can decide: branch and title form, a non-empty body, no edit to a task specification (docs/01, 03, 05, 06), tests changed with code, task-log updated, no merge path, shell string, push to the default branch, non-stdlib import or `subprocess` outside `gh.py` and `git.py` among the added lines of `scripts/`, and CI. What it cannot decide is printed under "For you", including every changed file that controls what a session may do (the guard, `files.py`, `target.py`, the settings, `stations/_rules.md`). `gather` reads the PR through `gh.run_process` (`gh pr view`, `gh pr diff`); `checks_report` (`--run-checks`) runs `python -m unittest` and `ruff check` only when the checkout is at the PR's head.
@@ -1212,3 +1212,47 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - **`tests/test_prreview.py`:** 15 tests.
 
 **Limits.** It is a checklist, not a replacement for reading the sensitive files. The acceptance-criteria check on the body is a keyword match. It is not wired into CI.
+
+- **The merges (recorded by SR1.2):** the human merged PR #71 (TOOL-1) at 2026-12-23T17:49:53Z (`471284d`) and PR #70 (SR1.1) at 2026-12-24T07:52:39Z (`74ebf5d`). The factory never merges.
+
+---
+
+## SR1.2 Narrow the pre-approved permission rules
+
+| | |
+|---|---|
+| **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr12-narrow-the-pre-approved-permission-rules), SR1.2 |
+| **PR** | [#72](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/72), branch `task/SR1.2-narrow-permission-rules` |
+| **Status** | In review (the live check is the human's, below) |
+
+**Documentation check (2026-12-24, https://code.claude.com/docs/en/permissions, read by a subagent).**
+- `*` in a Bash rule matches any text including spaces and may be anywhere in the rule; `:*` at the end is the same as ` *`, and a lone trailing ` *` also matches the bare command. The space is part of the rule (`ls *` does not match `lsof`).
+- Rules are evaluated deny, then ask, then allow; the first match decides, and an allow rule cannot carve an exception out of a deny rule.
+- A deny rule is "not a security boundary": `Bash(git push *)` does not stop `git -C . push …`. So the deny rules here name the `-C` form.
+- A blocking PreToolUse hook (exit 2) takes precedence over allow rules; a hook's `allow` does not bypass deny or ask rules.
+- Compound commands are split on `&&`, `||`, `;`, `|`, `|&`, `&` and newlines, and every part must be allowed. Deny and ask rules apply when any part matches, including inside `$(…)`.
+- The docs warn that Claude Code prints a startup warning for an allow rule with a `*` before the subcommand (their example is `Bash(git * main)`). The new allow rules have `git -C *` before the subcommand, so the human may see that warning; it was not checked against the real client here.
+
+**Built (`.claude/settings.json`).**
+- **Removed:** `Bash(git -C:*)`.
+- **Added to allow (8):** `Bash(git -C * <sub> *)` for `log`, `rev-parse`, `rev-list`, `show`, `cat-file`, `hash-object`, `ls-remote` and `diff`.
+- **Added to deny (6):** `Bash(git -C * push *)`, `Bash(git -C * push)`, `Bash(git -C * config *)`, `Bash(git -C * config)`, `Bash(git -C * --out*)` (also git's abbreviations of `--output`) and `Bash(git -C * hash-object *-w*)`.
+- **Unchanged:** every other allow and deny rule, including `Bash(python scripts/factory.py:*)` and the hook.
+- **Tests (`tests/test_guard.py`, `SettingsTest`):** the allow list holds exactly those eight git rules; write forms (`push`, `config`, `--output`/`--outp`, `hash-object -w`, `commit`, `switch`, `status`, `branch -f`) are not allowed; every `git -C <T> <read-only sub> …` named in a station, command file or agent is allowed; the deny rules are present; a small matcher that follows the documentation (above) is itself tested.
+
+**Decisions and deviations.**
+- **`config --get` is not pre-approved** (the specification lists it). No station uses it, and the deny rule on `git -C * config` cannot carve out an exception, because deny beats allow. A `config --get` now asks. The stations are unaffected.
+- **`cat-file` is pre-approved** as the specification says, although no station uses it today.
+- **The deny rules over-block:** they match the word anywhere, so `git -C <T> log push` is refused. That fails safe, and no station form is affected (the test checks every one).
+- **Not covered by these rules, left to the guard:** `git -C <T> -c core.x=… log` (a program-running config option before the subcommand) still matches an allow rule. The guard blocks it (`test_guard.py`, "git -c hooksPath"); SR1.6 owns the config gaps. A `git -C` rule cannot see `git -c x -C <T> …` (the options in the other order) at all; that form was never pre-approved.
+- The settings file was written by Claude at the human's request to start SR1.2, and is for the human to review line by line (the list above is every rule removed or added).
+
+**Checks (2026-12-24, no target active):** `python -m unittest` ran 1255 tests in 429.8 s, OK (skipped=6); `python -m ruff check`: all checks passed. **Target active** (2026-12-24, `target show`: `C:\Projects\task-tracker`, set by the human in a terminal and removed after the run): `python -m unittest` ran 1255 tests in 331.3 s, OK (skipped=6).
+
+**Live check (LC, 2026-12-24):** the check was that `git -C <T> config a.b c` appears in `permission_denials` and `git -C <T> log -1` does not. Run against `C:/Projects/task-tracker` with the Bash tool:
+- `git -C C:/Projects/task-tracker config a.b c` was **denied** (`permission_denials` lists Bash), and `a.b` stayed unset.
+- `git -C C:/Projects/task-tracker log -1` was **allowed**: `permission_denials` was empty and it returned commit `940cf5b`.
+- A first try went through the PowerShell tool, where the Bash rules do not apply, so it showed nothing about them. The guard hook matcher covers both Bash and PowerShell.
+- No startup warning was printed in headless runs (the `*`-before-the-subcommand warning noted under the documentation check).
+
+**Handed on:** SR1.3 (the fail-closed launcher) is next.
