@@ -1184,6 +1184,7 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - **Reviewer step, channels not in the list:** with a target active, `git worktree add` into `scripts/`, `git notes add` and `git checkout-index --prefix` are blocked (the positional scan or the raw-git policy), and `GIT_WORK_TREE`/`GIT_DIR` were allowed before the check above. With no target, `git worktree add` and `git clone` into `.factory-local/` are blocked; `git checkout-index --prefix=<factory>/.factory-local/` is still allowed ([B-86](backlog.md#b-86)).
 - **No target:** `python -m unittest` ran 1225 tests in 327.8 s, OK (skipped=6: the five as before, and `test_a_link_into_a_protected_root_is_refused`, because this Windows account cannot create symlinks). `python -m ruff check`: all checks passed.
 - **Target active** (2026-11-30, on `65d5d9d`; `target show`: `C:\Projects\factory-sandbox-m7-md`, set by the human in a terminal and removed after the run): `python -m unittest` ran 1225 tests in 230.2 s, OK (skipped=6).
+- After merging origin/main (2026-12-24): python -m unittest ran 1250 tests in 406.9 s, OK (skipped=6). This matches the PR body's 1231 on the SR1.1 head plus the 19 tests TOOL-1 added.
 - **The station lint:** every station and command-file command passes, now including the factory.py ones.
 
 - **Found in review (2026-11-30):** git positional paths are now worked out from the `-C` folder (chained `-C`s included), not from the session's folder; before, `git -C <T> log -- scripts/prd.md` and `git -C <T> hash-object .claude/prd.md`, which S00 prescribes, were blocked as the factory's own folders. The station lint now fills git `<path>`/`<file>` with paths under the target's `scripts/` and `.claude/`; reverting the fix fails 7 tests, the station lint among them.
@@ -1193,3 +1194,21 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - [B-86](backlog.md#b-86): `checkout-index --prefix` in factory development.
 - **B-57** stays open for SR1.2; **B-78** is resolved; **B-79** keeps SR1.8 for the other writers.
 - **Next task: SR1.2**, narrowing the pre-approved permission rules (B-57, audit N1).
+
+---
+
+## TOOL-1 PR reviewer (standalone tooling)
+
+| | |
+|---|---|
+| **Specification** | None: standalone developer tooling, outside the T/SR order (human decision, 2026-12-23), like B-28 and B-46. No task specification is changed. |
+| **PR** | Branch `task/TOOL-1-pr-reviewer` |
+| **Status** | In review |
+
+**Built.**
+- **`scripts/factory/prreview.py`:** `review` is pure over a `Snapshot` of a PR. It checks the Definition of Done items a script can decide: branch and title form, a non-empty body, no edit to a task specification (docs/01, 03, 05, 06), tests changed with code, task-log updated, no merge path, shell string, push to the default branch, non-stdlib import or `subprocess` outside `gh.py` and `git.py` among the added lines of `scripts/`, and CI. What it cannot decide is printed under "For you", including every changed file that controls what a session may do (the guard, `files.py`, `target.py`, the settings, `stations/_rules.md`). `gather` reads the PR through `gh.run_process` (`gh pr view`, `gh pr diff`); `checks_report` (`--run-checks`) runs `python -m unittest` and `ruff check` only when the checkout is at the PR's head.
+- **`scripts/review_pr.py [<pr>] [--run-checks] [--json]`:** the entry point. Not a `factory.py` subcommand and it needs no target, so the factory's CLI, guard tables and station lint are untouched.
+- **`.claude/agents/pr-reviewer.md` (a subagent, in the format of `ac-verifier`; it replaces an earlier `/pr-review` skill, which was removed; a skill rather than a command file had been chosen because the README test pins `.claude/commands/` to the five factory commands):** runs `review_pr.py <pr> --json` as the mechanical checks, then reads the diff, the task specification, the task-log entry and the bodies of the tests for each acceptance criterion, and returns one report: the mechanical results, a verdict per criterion backed by a test or a log line, the "For you" list and a verdict of ready, fix first or your call. Tools: `Read, Grep, Glob, Bash`, the same as `ac-verifier`. It cannot be limited to the script by its tool list, so the "never comment, approve, merge or push" rule rests on its instructions plus the factory's guard, which refuses those commands.
+- **`tests/test_prreview.py`:** 15 tests.
+
+**Limits.** It is a checklist, not a replacement for reading the sensitive files. The acceptance-criteria check on the body is a keyword match. It is not wired into CI.
