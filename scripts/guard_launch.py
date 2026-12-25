@@ -1,13 +1,13 @@
 """The PreToolUse hook's entry point: runs the guard, and blocks if the guard cannot run.
 
-Claude Code treats only exit code 2 as a block. A hook that dies on a syntax error, an
-import error or a timeout exits with another code, and the tool call then goes ahead. So
+Claude Code treats only exit code 2 as a block. A hook that dies on a syntax error, a
+failed import or a timeout exits with another code, and the tool call then goes ahead. So
 this file stays tiny, imports nothing from ``factory`` itself, and loads the guard inside
 a ``try``: whatever goes wrong while loading or running it, including ``SystemExit`` and
 ``KeyboardInterrupt``, ends with exit code 2 and a reason on stderr (SR1.3, N2).
 
 Only an exit code of exactly 0 from the guard lets a call through, and only exit code 2
-from it blocks with its own message; any other result is treated as a failure. A watchdog
+that it returns blocks with its own message; any other result is a failure. A watchdog
 thread gives up before Claude Code's 60-second hook timeout (``.claude/settings.json``).
 
 A missing ``python`` or a syntax error in this very file cannot be caught from here; the

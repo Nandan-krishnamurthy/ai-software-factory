@@ -513,7 +513,7 @@ The 28 findings that milestone SR remediates ([ADR-0007](adr/0007-security-relia
 - **Related:** N1 ([B-57](#b-57)); overlaps T9.5 and T9.6
 - **The fix is tested by:** Run the exact hook command from the settings against broken temporary copies → exit 2; the preflight refuses each unsafe settings layer
 - **Source:** the security and reliability audit (`876b6b9d#523`, 2026-11-04T07:30:29Z); re-checked at `7aee362` for the remediation roadmap (`d8543357#627`, 2026-11-04T08:45:36Z)
-- **Status:** verified (the code); the exit-code behaviour is from Claude Code's documentation, not a live test · **Owner:** SR1.3, SR1.4, SR1.5 · **State:** open: SR1.3's launcher (`scripts/guard_launch.py`) blocks on a start-up error, an interrupt or a hang ([task-log.md](task-log.md#sr13-a-fail-closed-hook-launcher)); a missing `python` and the preflight are SR1.4, the push check SR1.5
+- **Status:** verified (the code); the exit-code behaviour is from Claude Code's documentation, not a live test · **Owner:** SR1.3, SR1.4, SR1.5 · **State:** open: SR1.3's launcher (`scripts/guard_launch.py`) blocks on a start-up error, an interrupt or a hang ([task-log.md](task-log.md#sr13-a-fail-closed-hook-launcher)); a missing `python` and the preflight are SR1.4, the push check SR1.5. **Untested:** a hang inside a C call that holds the interpreter lock, such as a runaway regular expression, might stop the launcher's watchdog thread from running, so that it never fires
 
 ### <a id="b-59"></a>B-59 Factory markers are trusted from any author
 - **Audit ID:** N3 · **Gate:** RG-E · **Root cause:** RC4 ([ADR-0007](adr/0007-security-reliability-milestone-sr.md#root-causes))
@@ -796,6 +796,15 @@ The 28 findings that milestone SR remediates ([ADR-0007](adr/0007-security-relia
 - **Candidate (not decided):** treat `checkout-index --prefix` as a write in `_check_git_writes`, or move to an allowlist of git options with a path value (RC2).
 - **Source:** SR1.1's probe of channels not in the list, 2026-11-26, on this branch's guard (task log, "Checks")
 - **Status:** verified (a probe of `guard.decide`) · **Owner:** unassigned: SR1.6 (git option gaps) or SR1.8 (writes outside the allowed areas), as the human decides · **State:** open
+
+## Handed on by SR1.3
+
+### <a id="b-87"></a>B-87 The PR reviewer's dependency check reads docstring text as an import
+- **What:** `prreview.py` matches `IMPORT_RE` (`^(?:from|import)\s+<word>`) against every line a PR adds under `scripts/`, and skips only `#` comments. A docstring or other string line that starts at column 0 with "import" or "from" is reported as a non-stdlib dependency (DoD 4). On SR1.3's first `guard_launch.py`, lines 4 and 10 matched as imports of `error` and `it`.
+- **Risk:** Low. It is a false FAIL, not a missed dependency.
+- **Candidate (not decided):** find imports by parsing the file at the PR head (`ast`) instead of matching added lines.
+- **Source:** SR1.3; `IMPORT_RE` run over the launcher, 2026-12-25
+- **Status:** verified (the regular expression; the code) · **Owner:** unassigned: a later change, sequenced by the human · **State:** open
 
 ## Verification not yet done
 
