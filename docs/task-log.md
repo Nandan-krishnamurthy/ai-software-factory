@@ -1266,7 +1266,7 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 | | |
 |---|---|
 | **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr13-a-fail-closed-hook-launcher), SR1.3 |
-| **PR** | Branch `task/SR1.3-fail-closed-launcher` (PR number to be added) |
+| **PR** | [#73](https://github.com/Nandan-krishnamurthy/ai-software-factory/pull/73), branch `task/SR1.3-fail-closed-launcher` |
 | **Status** | In review |
 
 **Built.**
