@@ -41,7 +41,7 @@ The factory is a **Claude Code project** (this repo). You open Claude Code in th
  └──────────────────────────────┘
 
  SAFETY NET: .claude/settings.json → permission allow/deny list + a PreToolUse
- hook (factory.py guard). The hook blocks merges, pushes to main, force-pushes
+ hook (guard_launch.py). The hook blocks merges, pushes to main, force-pushes
  and writes to the factory repo, even if the model tries to do them.
 ```
 
