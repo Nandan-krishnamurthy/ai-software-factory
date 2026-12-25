@@ -14,11 +14,18 @@ A missing ``python`` or a syntax error in this very file cannot be caught from h
 runner's start-up check (SR1.4) and T9.5 cover that.
 """
 
-import os
-import runpy
 import sys
-import threading
-import time
+
+# This file's folder is searched first, so a ``scripts/threading.py`` would stand in for the
+# standard library's and could exit 0 before anything below runs. Take it off the path while
+# importing (``sys`` is built in and cannot be shadowed), then put it back.
+_HERE = sys.path.pop(0)
+import os  # noqa: E402
+import runpy  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+sys.path.insert(0, _HERE)
 
 BLOCK = 2
 DEADLINE = 50.0  # seconds; Claude Code's hook timeout is 60

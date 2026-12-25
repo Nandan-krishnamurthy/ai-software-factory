@@ -1613,6 +1613,17 @@ class LauncherTest(unittest.TestCase):
                 imported.add(node.module or "")
         self.assertEqual(imported, {"os", "runpy", "sys", "threading", "time"})
 
+    def test_a_file_named_like_a_standard_module_does_not_shadow_it(self):
+        # Of the launcher's imports only `threading` can be shadowed by a file next to it
+        # (the others are built in or frozen). Unfixed, these gave exit 0 and exit 1.
+        for label, body in (("exit(0)", "raise SystemExit(0)\n"), ("a syntax error", "def (\n")):
+            with self.subTest(planted=label):
+                root = self.broken_copy("shadow")
+                (root / "scripts" / "threading.py").write_text(body, encoding="utf-8")
+                result = self.run_hook(root, "gh pr merge 5")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Blocked by the factory guard", result.stderr)
+
     def test_a_broken_module_blocks_the_call(self):
         modules = self.loaded_modules()
         self.assertGreaterEqual(len(modules), 8, modules)
