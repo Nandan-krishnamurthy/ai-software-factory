@@ -45,6 +45,7 @@ Who may start it is decided in ``cli._run`` (decision R2): a human in a terminal
 
 import json
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -395,6 +396,10 @@ def _read_settings(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+# `python "$CLAUDE_PROJECT_DIR/scripts/guard_launch.py"`, the hook command since SR1.3.
+_LAUNCHER_COMMAND = re.compile(r'^python\s+"?[^"\s]*scripts/guard_launch\.py"?$')
+
+
 def _has_guard(settings: dict[str, Any]) -> bool:
     entries = (settings.get("hooks") or {}).get("PreToolUse") or []
     for entry in entries if isinstance(entries, list) else []:
@@ -407,6 +412,8 @@ def _has_guard(settings: dict[str, Any]) -> bool:
             command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
             if "factory.py" in command and command.rstrip().endswith(" guard"):
                 return True
+            if _LAUNCHER_COMMAND.match(command.strip()):
+                return True  # the fail-closed launcher (SR1.3); SR1.4 requires only this form
     return False
 
 

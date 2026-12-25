@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/factory.py\" guard",
+            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/guard_launch.py\"",
             "timeout": 60
           }
         ]

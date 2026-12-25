@@ -144,7 +144,7 @@ If a session ends (a usage limit, a crash, a closed terminal), open a new one, r
 
 ### What the factory never does
 
-It never merges a PR, never pushes to the default branch, never starts a story without your `continue`, never force-pushes a reviewed branch, never changes repo settings, secrets or CI unless a story requires it, and never deploys. A guard hook (`python scripts/factory.py guard`) blocks these commands, and `stations/_rules.md` lists every rule.
+It never merges a PR, never pushes to the default branch, never starts a story without your `continue`, never force-pushes a reviewed branch, never changes repo settings, secrets or CI unless a story requires it, and never deploys. A guard hook (`python scripts/guard_launch.py`) blocks these commands, and `stations/_rules.md` lists every rule.
 
 ### Where things live in the target repo
 

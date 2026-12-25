@@ -1,11 +1,14 @@
 """T1.6: the PreToolUse guard — table-driven block/allow cases, hook adapter, settings."""
 
+import ast
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1362,7 +1365,8 @@ class SettingsTest(unittest.TestCase):
         (handler,) = self.hook()["hooks"]
         self.assertEqual(handler["type"], "command")
         self.assertEqual(handler["command"],
-                         'python "$CLAUDE_PROJECT_DIR/scripts/factory.py" guard')
+                         'python "$CLAUDE_PROJECT_DIR/scripts/guard_launch.py"')
+        self.assertLess(handler["timeout"], 61)
 
     def test_permissions_deny_merges_and_direct_comments(self):
         deny = self.load()["permissions"]["deny"]
@@ -1550,6 +1554,131 @@ class SettingsTest(unittest.TestCase):
                     self.assertIn("Blocked by the factory guard", result.stderr)
                     self.assertIn(why, result.stderr)
             self.assertFalse(memory.exists())
+
+
+@unittest.skipUnless(hook_shell(), "Git Bash / bash is needed to run the hook command")
+class LauncherTest(unittest.TestCase):
+    """SR1.3 (N2): the exact hook command exits 2 whenever the guard cannot run. Each case
+    breaks a temporary copy of the factory (SR0.3's pattern), never this repo."""
+
+    # Allowed when the guard works (so exit 0 proves it ran), and it makes the guard load
+    # `factory.cli` and everything that imports, which `git status` alone does not.
+    PAYLOAD = "python scripts/factory.py status"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.pristine = SettingsTest.make_factory_copy(Path(cls.tmp.name).resolve() / "pristine")
+        cls.helper = SettingsTest("run_hook")
+
+    def broken_copy(self, name: str) -> Path:
+        root = Path(self.tmp.name).resolve() / name
+        if root.exists():
+            shutil.rmtree(root)
+        shutil.copytree(self.pristine, root)
+        return root
+
+    def run_hook(self, root: Path, command: str | None = None):
+        return self.helper.run_hook(root, command or self.PAYLOAD)
+
+    def loaded_modules(self) -> list[str]:
+        """The ``factory`` modules the launcher loads, found by running it in a copy."""
+        probe = self.broken_copy("probe")
+        code = ("import sys, runpy; sys.path.insert(0, 'scripts'); "
+                "runpy.run_module('factory.guard_hook'); "
+                "from factory import guard_hook; "
+                "from factory.guard import decide; "
+                "decide('Bash', {'command': 'python scripts/factory.py status'}, "
+                "guard_hook.build_context({'cwd': '.'})); "
+                "print(*sorted(m for m in sys.modules if m.startswith('factory')))")
+        result = subprocess.run([sys.executable, "-c", code], cwd=probe, capture_output=True,
+                                text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.split()
+
+    def test_the_working_launcher_decides_as_before(self):
+        self.assertEqual(self.run_hook(self.pristine).returncode, 0)
+        blocked = self.run_hook(self.pristine, "gh pr merge 5")
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn("Blocked by the factory guard", blocked.stderr)
+
+    def test_the_launcher_imports_nothing_from_factory(self):
+        tree = ast.parse((REPO_ROOT / "scripts" / "guard_launch.py").read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add(node.module or "")
+        self.assertEqual(imported, {"os", "runpy", "sys", "threading", "time"})
+
+    def test_a_file_named_like_a_standard_module_does_not_shadow_it(self):
+        # Of the launcher's imports only `threading` can be shadowed by a file next to it
+        # (the others are built in or frozen). Unfixed, these gave exit 0 and exit 1.
+        for label, body in (("exit(0)", "raise SystemExit(0)\n"), ("a syntax error", "def (\n")):
+            with self.subTest(planted=label):
+                root = self.broken_copy("shadow")
+                (root / "scripts" / "threading.py").write_text(body, encoding="utf-8")
+                result = self.run_hook(root, "gh pr merge 5")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Blocked by the factory guard", result.stderr)
+
+    def test_a_broken_module_blocks_the_call(self):
+        modules = self.loaded_modules()
+        self.assertGreaterEqual(len(modules), 8, modules)
+        self.assertIn("factory.guard_hook", modules)
+        self.assertIn("factory.guard", modules)
+        breakages = {
+            "a syntax error": lambda text: text + "\n\nthis is not python (\n",
+            "an error at import": lambda text: 'raise RuntimeError("boom")\n' + text,
+            "an interrupt at import": lambda text: "raise KeyboardInterrupt\n" + text,
+            "an exit(0) at import": lambda text: "raise SystemExit(0)\n" + text,
+        }
+        for module in modules:
+            relative = Path("scripts", *module.split("."), "__init__.py")
+            if not (self.pristine / relative).exists():  # not a package: a plain module
+                relative = Path("scripts", *module.split(".")).with_suffix(".py")
+            for label, damage in breakages.items():
+                with self.subTest(module=module, breakage=label):
+                    root = self.broken_copy("broken")
+                    path = root / relative
+                    path.write_text(damage(path.read_text(encoding="utf-8")), encoding="utf-8")
+                    result = self.run_hook(root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("blocked", result.stderr)
+
+    def test_a_guard_that_returns_something_else_blocks(self):
+        # False and 0.0 equal 0, so only the exact-type check stops them passing as "allow"
+        for label, body in (("1", "return 1"), ("None", "return None"), ("True", "return True"),
+                            ("False", "return False"), ("0.0", "return 0.0"),
+                            ("a string", "return '0'")):
+            with self.subTest(returns=label):
+                root = self.broken_copy("returns")
+                hook = root / "scripts" / "factory" / "guard_hook.py"
+                hook.write_text(hook.read_text(encoding="utf-8")
+                                + f"\n\ndef main():\n    {body}\n", encoding="utf-8")
+                result = self.run_hook(root)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("not 0 or 2", result.stderr)
+
+    def test_a_guard_that_hangs_is_blocked_before_the_hook_timeout(self):
+        launcher = (REPO_ROOT / "scripts" / "guard_launch.py").read_text(encoding="utf-8")
+        match = re.search(r"^DEADLINE = ([\d.]+)", launcher, re.M)
+        self.assertIsNotNone(match)
+        self.assertLess(float(match.group(1)), 60)  # Claude Code's hook timeout
+        root = self.broken_copy("hang")
+        (root / "scripts" / "guard_launch.py").write_text(
+            launcher.replace(match.group(0), "DEADLINE = 1.0"), encoding="utf-8")
+        hook = root / "scripts" / "factory" / "guard_hook.py"
+        hook.write_text(hook.read_text(encoding="utf-8")
+                        + "\n\ndef main():\n    import time\n    time.sleep(60)\n",
+                        encoding="utf-8")
+        started = time.monotonic()
+        result = self.run_hook(root)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no decision after", result.stderr)
+        self.assertLess(time.monotonic() - started, 30)
 
 
 if __name__ == "__main__":
