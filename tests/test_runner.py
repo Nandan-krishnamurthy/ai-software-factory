@@ -535,6 +535,25 @@ class PreflightTest(unittest.TestCase):
         runner.check_hooks(REPO_ROOT)
         runner.check_hooks(self.root)
 
+    def test_both_hook_commands_count_as_the_guard(self):
+        """SR1.3: the settings run the launcher; the older `factory.py guard` still counts."""
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        entry = data["hooks"]["PreToolUse"][0]
+        for command in ('python "$CLAUDE_PROJECT_DIR/scripts/guard_launch.py"',
+                        "python scripts/guard_launch.py",
+                        'python "$CLAUDE_PROJECT_DIR/scripts/factory.py" guard'):
+            with self.subTest(command):
+                entry["hooks"][0]["command"] = command
+                self.settings.write_text(json.dumps(data), encoding="utf-8")
+                runner.check_hooks(self.root)
+        for command in ("echo scripts/guard_launch.py", "python scripts/guard_launch.py.bak",
+                        "python scripts/other.py", "python scripts/guard_launch.py && true"):
+            with self.subTest(command):
+                entry["hooks"][0]["command"] = command
+                self.settings.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(runner.RunnerError, "does not run the factory guard"):
+                    runner.check_hooks(self.root)
+
     def test_missing_or_broken_settings_fail(self):
         self.settings.write_text("{not json", encoding="utf-8")
         with self.assertRaisesRegex(runner.RunnerError, "missing or unreadable"):

@@ -513,7 +513,7 @@ The 28 findings that milestone SR remediates ([ADR-0007](adr/0007-security-relia
 - **Related:** N1 ([B-57](#b-57)); overlaps T9.5 and T9.6
 - **The fix is tested by:** Run the exact hook command from the settings against broken temporary copies → exit 2; the preflight refuses each unsafe settings layer
 - **Source:** the security and reliability audit (`876b6b9d#523`, 2026-11-04T07:30:29Z); re-checked at `7aee362` for the remediation roadmap (`d8543357#627`, 2026-11-04T08:45:36Z)
-- **Status:** verified (the code); the exit-code behaviour is from Claude Code's documentation, not a live test · **Owner:** SR1.3, SR1.4, SR1.5 · **State:** open
+- **Status:** verified (the code); the exit-code behaviour is from Claude Code's documentation, not a live test · **Owner:** SR1.3, SR1.4, SR1.5 · **State:** open: SR1.3's launcher (`scripts/guard_launch.py`) blocks on a start-up error, an interrupt or a hang ([task-log.md](task-log.md#sr13-a-fail-closed-hook-launcher)); a missing `python` and the preflight are SR1.4, the push check SR1.5
 
 ### <a id="b-59"></a>B-59 Factory markers are trusted from any author
 - **Audit ID:** N3 · **Gate:** RG-E · **Root cause:** RC4 ([ADR-0007](adr/0007-security-reliability-milestone-sr.md#root-causes))

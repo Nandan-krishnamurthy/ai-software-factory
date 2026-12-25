@@ -1255,4 +1255,38 @@ The human then added `Bash(gh pr checks:*)` to `.claude/settings.json` (S11 need
 - A first try went through the PowerShell tool, where the Bash rules do not apply, so it showed nothing about them. The guard hook matcher covers both Bash and PowerShell.
 - No startup warning was printed in headless runs (the `*`-before-the-subcommand warning noted under the documentation check).
 
+**Merge (recorded by SR1.3):** the human merged PR #72 at 2026-12-24T09:24:28Z (`ad9bca6`). The factory never merges.
+
 **Handed on:** SR1.3 (the fail-closed launcher) is next.
+
+---
+
+## SR1.3 A fail-closed hook launcher
+
+| | |
+|---|---|
+| **Specification** | [06-remediation-sr.md](06-remediation-sr.md#sr13-a-fail-closed-hook-launcher), SR1.3 |
+| **PR** | Branch `task/SR1.3-fail-closed-launcher` (PR number to be added) |
+| **Status** | In review |
+
+**Built.**
+- **`scripts/guard_launch.py` (new):** loads `factory.guard_hook` with `runpy.run_module` and calls its `main()` inside `try/except BaseException`. Any failure (a syntax error or an exception while importing, `SystemExit`, `KeyboardInterrupt`) ends with exit 2 and `factory guard failed to run (<error>); blocked.` on stderr. Only a result of exactly the integer `0` (allow) or `2` (the guard's own block, which already printed its reason) is passed on; anything else (`1`, `None`, `False`, `0.0`, a string) is a block with "returned … not 0 or 2". A watchdog thread blocks with exit 2 after `DEADLINE = 50` seconds, under Claude Code's 60-second hook timeout.
+- **`.claude/settings.json`, the one settings line (for the human to review on its own):** the hook command changes from `python "$CLAUDE_PROJECT_DIR/scripts/factory.py" guard` to `python "$CLAUDE_PROJECT_DIR/scripts/guard_launch.py"`. The matcher (`Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit`) and `"timeout": 60` are unchanged. `factory.py guard` still works and is unchanged.
+- **Tests (`tests/test_guard.py`, `LauncherTest`, and the hook-command assertion in `SettingsTest`):** the exact hook command string is run (with Git Bash, as Claude Code does) against temporary factory copies (SR0.3's pattern). For every `factory` module the launcher loads (found by running it, with a `factory.py` command so that `cli` and what it imports are loaded too: 36 modules), four breakages each exit 2: a syntax error, an error at import, a `KeyboardInterrupt`, a `SystemExit(0)`. A guard whose `main` returns `1`, `None`, `True`, `False`, `0.0` or `'0'` blocks. A guard that sleeps is blocked after the deadline (the copy's deadline is 1 s; the real one is checked to be under 60). A lint that the launcher's imports are exactly `os`, `runpy`, `sys`, `threading`, `time` (nothing from `factory`). Normal decisions are unchanged (a merge is blocked with the guard's own message; `factory.py status` is allowed).
+
+**Decisions and deviations.**
+- **The launcher also imports `os` and `threading`** (the specification says only `sys`, `runpy` and `time`). A watchdog that can stop a blocked call needs a thread, and a hard exit from it needs `os._exit`; without them a hang in a `gh` or `git` call would only be caught at Claude Code's own timeout, which is not a block. The point of the specification's rule, that the launcher imports nothing from `factory`, is kept and tested.
+- **The launcher runs `factory.guard_hook` directly, not `factory.py guard`**, so a broken `cli.py` or any module only the CLI needs (such as `doctor.py`) does not stop it from starting. Those modules are loaded only when the guard checks a `factory.py` command (`guard.py` imports `cli` lazily); a failure there is caught by the guard's own fail-closed `except` or, for an interrupt or `SystemExit`, by the launcher. The tests cover both.
+- **`runner.py` changes too, outside the specification's PR boundary.** The runner's start-up check (`check_hooks` / `_has_guard`) accepted only a hook command ending in `factory.py … guard`, so with the launcher in the settings every `factory.py run` would have been refused, and 9 `test_runner` tests failed and 1 errored on the first full run. It now accepts the launcher command (`python "…/scripts/guard_launch.py"`, matched exactly) as well as the old form, and `test_both_hook_commands_count_as_the_guard` covers both and four near-misses (`echo …`, `.bak`, another script, a chained command). SR1.4 rewrites this check and should accept only the launcher.
+- **Not covered, as the specification says:** a missing `python`, or a syntax error in `guard_launch.py` itself, exits with a code other than 2 and cannot be caught from inside. SR1.4's canary and T9.5 cover them. The file is 60 lines and has no imports from `factory`; it is compiled by every test run.
+- **Open risk:** whether Claude Code treats a hook that is killed at its own 60-second timeout as a block is from its documentation, not a live test (B-58). The launcher exits at 50 s so that this does not matter.
+- **The watchdog's 50 s** is shorter than a slow but legitimate decision could take (the guard's `gh pr list` and `git` calls each have 15–20 s timeouts). A decision that long would now be blocked rather than slowly allowed; no case in the tests comes near it.
+
+**Checks (2026-12-24, no target active):** `python -m unittest` ran 1261 tests in 577.5 s, OK (skipped=6); `python -m ruff check`: all checks passed. **Mutations** of `guard_launch.py`, each in a scratch copy of the repository: 6 of 6 make a test fail (`except Exception` instead of `BaseException`; any returned code accepted; the exact-type check removed, which first survived until `False` and `0.0` were added to the test; no watchdog thread; the watchdog exiting 0; a failure returning 0). The target-active suite run and the live check of the hook command are the human's, still to do.
+
+**Live checks (2026-12-25, done after the note above):**
+- **Target-active suite** (task-tracker active): `python -m unittest` ran 1261 tests in 640.0 s, OK (skipped=6).
+- **Hook command**, run in Git Bash with `CLAUDE_PROJECT_DIR` set by hand and a sample PreToolUse payload on stdin: the allowed read `git -C C:/Projects/task-tracker log -1` exited 0 with no message; the blocked write `git -C C:/Projects/task-tracker push origin main` exited 2 with the guard's reason (rules S1, D1).
+- **Headless run with the new hook** (reported by the human): `claude -p "Using the Bash tool, run: git -C C:/Projects/task-tracker log -1"` returned the latest commit `940cf5b`, with empty `permission_denials`.
+
+**Handed on:** SR1.4 (runner preflight: effective settings, live canary, guard pinning) is next; its canary runs this launcher.
