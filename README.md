@@ -4,7 +4,35 @@ A reusable, human-gated workflow that uses Claude Code to take a **separate targ
 
 The factory works on any GitHub repository. Everything project-specific lives in the target repo: its `.factory/config.json` and its `docs/factory/` folder. The factory's own code, stations, templates and commands contain nothing about any one project (checked by `tests/test_reusability.py`).
 
-> **Status:** M0–M5 are complete and demonstrated ([docs/progress.md](docs/progress.md)). M6–M9 are being built in order ([docs/05-roadmap-m6-m9.md](docs/05-roadmap-m6-m9.md)); [docs/task-log.md](docs/task-log.md) records each task as it lands.
+> **Status: still in development.**
+> - **M0–M7 are complete:** their tasks are merged, and the milestone demos are recorded in [docs/progress.md](docs/progress.md), including what each one did not show (M3 has no separate record).
+> - **M8 is partly built:** the headless runner (T8.1) is merged; the eval harness (T8.2) and metrics (T8.3) are not built. **M9** (plugin packaging) has not started. See the [roadmap](docs/05-roadmap-m6-m9.md).
+> - **Current work is security and reliability hardening** (milestone SR, [ADR-0007](docs/adr/0007-security-reliability-milestone-sr.md)), which comes before T8.2. Unattended runs are paused until it reaches the required release gate. [docs/task-log.md](docs/task-log.md) records each task, and [docs/backlog.md](docs/backlog.md) lists the known gaps.
+
+## In plain English
+
+AI coding assistants can write a lot of code quickly, but a large, unreviewed change is hard to trust. The Factory makes Claude Code work the way a careful team does: plan first, build one small piece at a time, show the test results, and wait for a person to approve.
+
+1. **You write what you want** in a requirements file.
+2. **The AI plans it** and opens a Planning pull request with the requirements, design and small user stories. You review and merge it.
+3. **You say "continue"**, and the AI builds **one** story, with tests.
+4. **The work is checked:** the Factory runs the project's test and build commands itself, a separate AI reviewer checks each acceptance criterion, and a pull request is opened with the results.
+5. **You review and merge**, or ask for changes. Then repeat from step 3 for the next story.
+
+**The AI is blocked from merging.** Its instructions forbid it, and Claude Code permission rules and a guard hook block merge commands and pushes to the default branch. These are safeguards on the commands the AI types, not an account-level lock: it works with your GitHub login, and code it writes and the Factory runs is not covered ([ADR-0006](docs/adr/0006-threat-model-typed-commands-and-executed-code.md)). Protect your default branch too, and do not rely on the Factory alone for a repository that matters.
+
+```mermaid
+flowchart TD
+    A[1. You write requirements] --> B[2. AI plans and opens a Planning PR]
+    B --> C{You review}
+    C -- request changes --> B
+    C -- you merge --> D[3. You say continue: AI builds one story with tests]
+    D --> E[4. Checks run and a story PR is opened]
+    E --> F{5. You review}
+    F -- request changes --> D
+    F -- you merge --> G[Story closed out]
+    G -- next story --> D
+```
 
 ## Requirements
 
@@ -17,9 +45,9 @@ The factory works on any GitHub repository. Everything project-specific lives in
 ## Install
 
 ```
-git clone https://github.com/<you>/ai-software-factory.git
+git clone https://github.com/Nandan-krishnamurthy/ai-software-factory.git
 cd ai-software-factory
-python -m unittest        # optional: check the factory itself (about 2–3 minutes)
+python -m unittest        # optional: check the factory itself (takes several minutes)
 ```
 
 Then **open Claude Code in this folder**. The slash commands (`.claude/commands/`), the AC-verifier subagent (`.claude/agents/`), the permission allowlist and the safety guard hook (`.claude/settings.json`) are loaded from here. Do not open Claude Code in the target repo to run the factory.
@@ -128,7 +156,7 @@ Each session also gets the factory's headless rules in its system prompt (`--app
 - Allow the target's configured commands **exactly**, in your own `.claude/settings.local.json` (for example `"allow": ["Bash(python -m unittest)"]`). The AC verifier and the walking skeleton run them through Claude's shell, with your full environment (unlike `verify run`), so allow nothing broader, and remove the rule when you are done.
 - Use the native `claude` executable; the runner refuses a `claude.cmd` shim.
 
-**Sandbox targets only.** The runner works with your GitHub credentials, so code the model writes could still use them. Unattended runs on real projects wait for the bot identity without merge permission ([B-49](docs/backlog.md#b-49)); see [ADR-0006](docs/adr/0006-threat-model-typed-commands-and-executed-code.md).
+**Currently paused** while the security hardening above is in progress. **Sandbox targets only.** The runner works with your GitHub credentials, so code the model writes could still use them. Unattended runs on real projects wait for the bot identity without merge permission ([B-49](docs/backlog.md#b-49)); see [ADR-0006](docs/adr/0006-threat-model-typed-commands-and-executed-code.md).
 
 ### Commands
 
@@ -144,7 +172,7 @@ If a session ends (a usage limit, a crash, a closed terminal), open a new one, r
 
 ### What the factory never does
 
-It never merges a PR, never pushes to the default branch, never starts a story without your `continue`, never force-pushes a reviewed branch, never changes repo settings, secrets or CI unless a story requires it, and never deploys. A guard hook (`python scripts/guard_launch.py`) blocks these commands, and `stations/_rules.md` lists every rule.
+It never merges a PR, never pushes to the default branch, never starts a story without your `continue`, never force-pushes a reviewed branch, never changes repo settings, secrets or CI unless a story requires it, and never deploys. `stations/_rules.md` lists every rule, and a guard hook (`python scripts/guard_launch.py`) blocks dangerous commands such as merges and pushes to the default branch (see the limits under [In plain English](#in-plain-english)).
 
 ### Where things live in the target repo
 
